@@ -1,30 +1,14 @@
 import "./style.css";
-
-type Point = { x: number; y: number };
-type Direction = "up" | "down" | "left" | "right";
+import { COLS, ROWS, OPPOSITE, inBounds, samePoint, step } from "./types";
+import type { Direction, GameState, Point, Snake } from "./types";
+import { greedy } from "./ai";
 
 const CELL = 20;
-const COLS = 20;
-const ROWS = 20;
 const TICK_MS = 120;
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
 const scoreEl = document.getElementById("score")!;
-
-const DIRS: Record<Direction, Point> = {
-  up: { x: 0, y: -1 },
-  down: { x: 0, y: 1 },
-  left: { x: -1, y: 0 },
-  right: { x: 1, y: 0 },
-};
-
-const OPPOSITE: Record<Direction, Direction> = {
-  up: "down",
-  down: "up",
-  left: "right",
-  right: "left",
-};
 
 const KEYMAP: Record<string, Direction> = {
   ArrowUp: "up", w: "up",
@@ -33,81 +17,141 @@ const KEYMAP: Record<string, Direction> = {
   ArrowRight: "right", d: "right",
 };
 
-let snake: Point[];
-let direction: Direction;
-let nextDirection: Direction;
-let food: Point;
-let score: number;
-let gameOver: boolean;
-
-const samePoint = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+let state: GameState;
+let player: Snake;
+let playerNext: Direction;
+let gameOver = false;
 
 function placeFood() {
   while (true) {
-    const p = {
+    const p: Point = {
       x: Math.floor(Math.random() * COLS),
       y: Math.floor(Math.random() * ROWS),
     };
-    if (!snake.some((s) => samePoint(s, p))) {
-      food = p;
+    const taken = state.snakes.some((s) =>
+      s.body.some((seg) => samePoint(seg, p))
+    );
+    if (!taken) {
+      state.food = p;
       return;
     }
   }
 }
 
+function updateScore() {
+  scoreEl.textContent = state.snakes
+    .map((s) => `${s.name}: ${s.score}${s.alive ? "" : " (out)"}`)
+    .join("   |   ");
+}
+
 function reset() {
-  snake = [
-    { x: 10, y: 10 },
-    { x: 9, y: 10 },
-    { x: 8, y: 10 },
-  ];
-  direction = "right";
-  nextDirection = "right";
-  score = 0;
+  player = {
+    name: "You",
+    body: [
+      { x: 10, y: 15 },
+      { x: 9, y: 15 },
+      { x: 8, y: 15 },
+    ],
+    direction: "right",
+    alive: true,
+    score: 0,
+    color: "#2ecc71",
+    headColor: "#7CFC9A",
+  };
+
+  const greedyBot: Snake = {
+    name: "Greedy",
+    body: [
+      { x: 10, y: 4 },
+      { x: 11, y: 4 },
+      { x: 12, y: 4 },
+    ],
+    direction: "left",
+    alive: true,
+    score: 0,
+    color: "#3498db",
+    headColor: "#85c1f0",
+    strategy: greedy,
+  };
+
+  state = { snakes: [player, greedyBot], food: { x: 0, y: 0 } };
+  playerNext = "right";
   gameOver = false;
-  scoreEl.textContent = "Score: 0";
   placeFood();
+  updateScore();
 }
 
 function update() {
   if (gameOver) return;
-  direction = nextDirection;
 
-  const head = snake[0];
-  const d = DIRS[direction];
-  const newHead = { x: head.x + d.x, y: head.y + d.y };
+  const alive = state.snakes.filter((s) => s.alive);
 
-  const hitWall =
-    newHead.x < 0 || newHead.x >= COLS || newHead.y < 0 || newHead.y >= ROWS;
-  const ate = samePoint(newHead, food);
-  const body = ate ? snake : snake.slice(0, -1); // tail moves away if no food eaten
-  const hitSelf = body.some((p) => samePoint(p, newHead));
-
-  if (hitWall || hitSelf) {
-    gameOver = true;
-    return;
+  // 1. Everyone picks a direction.
+  player.direction = playerNext;
+  for (const s of alive) {
+    if (s.strategy) s.direction = s.strategy(s, state);
   }
 
-  snake.unshift(newHead);
-  if (ate) {
-    score++;
-    scoreEl.textContent = `Score: ${score}`;
-    placeFood();
-  } else {
-    snake.pop();
+  // 2. Work out where each head will land.
+  const heads = new Map<Snake, Point>();
+  for (const s of alive) heads.set(s, step(s.body[0], s.direction));
+
+  // 3. Who reaches the food?
+  const eating = new Set<Snake>();
+  for (const s of alive) {
+    if (samePoint(heads.get(s)!, state.food)) eating.add(s);
   }
+
+  // 4. Who dies? (wall, any body, or head-on collision)
+  const dead = new Set<Snake>();
+  for (const s of alive) {
+    const head = heads.get(s)!;
+    if (!inBounds(head)) {
+      dead.add(s);
+      continue;
+    }
+    for (const other of alive) {
+      // A tail moves out of the way unless that snake is eating.
+      const body = eating.has(other) ? other.body : other.body.slice(0, -1);
+      if (body.some((seg) => samePoint(seg, head))) dead.add(s);
+      if (other !== s && samePoint(heads.get(other)!, head)) dead.add(s);
+    }
+  }
+
+  // 5. Move the survivors.
+  let foodEaten = false;
+  for (const s of alive) {
+    if (dead.has(s)) {
+      s.alive = false;
+      continue;
+    }
+    s.body.unshift(heads.get(s)!);
+    if (eating.has(s)) {
+      s.score++;
+      foodEaten = true;
+    } else {
+      s.body.pop();
+    }
+  }
+
+  if (foodEaten) placeFood();
+  if (!player.alive) gameOver = true;
+  updateScore();
 }
 
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   ctx.fillStyle = "#e74c3c";
-  ctx.fillRect(food.x * CELL, food.y * CELL, CELL - 2, CELL - 2);
+  ctx.fillRect(state.food.x * CELL, state.food.y * CELL, CELL - 2, CELL - 2);
 
-  snake.forEach((p, i) => {
-    ctx.fillStyle = i === 0 ? "#7CFC9A" : "#2ecc71";
-    ctx.fillRect(p.x * CELL, p.y * CELL, CELL - 2, CELL - 2);
-  });
+  for (const s of state.snakes) {
+    if (!s.alive) continue;
+    s.body.forEach((p, i) => {
+      ctx.fillStyle = i === 0 ? s.headColor : s.color;
+      ctx.fillRect(p.x * CELL, p.y * CELL, CELL - 2, CELL - 2);
+    });
+  }
 
   if (gameOver) {
     ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
@@ -125,7 +169,7 @@ window.addEventListener("keydown", (e) => {
   const dir = KEYMAP[e.key];
   if (dir) {
     e.preventDefault();
-    if (dir !== OPPOSITE[direction]) nextDirection = dir;
+    if (dir !== OPPOSITE[player.direction]) playerNext = dir;
   } else if (gameOver && (e.key === "Enter" || e.key === " ")) {
     reset();
   }
