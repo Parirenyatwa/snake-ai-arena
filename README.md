@@ -2,7 +2,7 @@
 
 A browser-based Snake game where you compete against AI snakes that use different strategies (greedy, A* pathfinding, flood-fill survival).
 
-**Live demo:** _coming soon_
+**Live demo:** https://parirenyatwa.github.io/snake-ai-arena/
 
 ## Features
 - Classic Snake with arrow keys or WASD
