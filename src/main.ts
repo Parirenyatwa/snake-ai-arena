@@ -1,7 +1,7 @@
 import "./style.css";
 import { COLS, ROWS, OPPOSITE, inBounds, samePoint, step } from "./types";
 import type { Direction, GameState, Point, Snake } from "./types";
-import { greedy } from "./ai";
+import { greedy, astar } from "./ai";
 
 const CELL = 20;
 const TICK_MS = 120;
@@ -74,7 +74,22 @@ function reset() {
     strategy: greedy,
   };
 
-  state = { snakes: [player, greedyBot], food: { x: 0, y: 0 } };
+  const astarBot: Snake = {
+    name: "A*",
+    body: [
+      { x: 15, y: 10 },
+      { x: 16, y: 10 },
+      { x: 17, y: 10 },
+    ],
+    direction: "left",
+    alive: true,
+    score: 0,
+    color: "#e67e22",
+    headColor: "#f5b041",
+    strategy: astar,
+  };
+
+  state = { snakes: [player, greedyBot, astarBot], food: { x: 0, y: 0 } };
   playerNext = "right";
   gameOver = false;
   placeFood();
